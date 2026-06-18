@@ -1,0 +1,13 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.backup
+*.tfplan
+.terraform.lock.hcl
+
+# 변수 파일 (실제 값 및 예시 모두 제외)
+terraform.tfvars
+terraform.tfvars.example
+
+# OS
+.DS_Store
