@@ -1,3 +1,78 @@
+locals {
+  monitoring_bucket_name = "mo-monitoring-${data.aws_caller_identity.current.account_id}"
+}
+
+# ──────────────────────────────────────────────
+# S3 버킷 (모니터링 에셋 전용)
+# ──────────────────────────────────────────────
+resource "aws_s3_bucket" "monitoring_assets" {
+  bucket        = local.monitoring_bucket_name
+  force_destroy = true
+
+  tags = {
+    Name    = local.monitoring_bucket_name
+    Project = "MO"
+    Role    = "monitoring"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "monitoring_assets" {
+  bucket = aws_s3_bucket.monitoring_assets.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_object" "grafana_dashboard" {
+  bucket       = aws_s3_bucket.monitoring_assets.id
+  key          = "grafana-dashboard.json"
+  source       = "${path.module}/grafana-dashboard.json"
+  etag         = filemd5("${path.module}/grafana-dashboard.json")
+  content_type = "application/json"
+}
+
+# ──────────────────────────────────────────────
+# IAM Role (모니터링 EC2용)
+# ──────────────────────────────────────────────
+resource "aws_iam_role" "monitoring" {
+  name = "mo-monitoring-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sts:AssumeRole"
+      Principal = { Service = "ec2.amazonaws.com" }
+    }]
+  })
+
+  tags = {
+    Project = "MO"
+    Role    = "monitoring"
+  }
+}
+
+resource "aws_iam_role_policy" "monitoring_s3_read" {
+  name = "mo-monitoring-s3-read"
+  role = aws_iam_role.monitoring.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["s3:GetObject"]
+      Resource = "${aws_s3_bucket.monitoring_assets.arn}/*"
+    }]
+  })
+}
+
+resource "aws_iam_instance_profile" "monitoring" {
+  name = "mo-monitoring-profile"
+  role = aws_iam_role.monitoring.name
+}
+
 # ──────────────────────────────────────────────
 # 모니터링 EC2 시큐리티 그룹
 # ──────────────────────────────────────────────
@@ -88,19 +163,22 @@ resource "aws_instance" "monitoring" {
   key_name               = var.key_name
   subnet_id              = var.subnet_id
   vpc_security_group_ids = [aws_security_group.monitoring.id]
+  iam_instance_profile   = aws_iam_instance_profile.monitoring.name
 
   associate_public_ip_address = true
 
   root_block_device {
-    volume_size = 20 # Prometheus TSDB 저장 여유
+    volume_size = 30 # Prometheus TSDB 저장 여유
     volume_type = "gp3"
+    delete_on_termination = true  # EC2 삭제할 때 디스크도 같이 지워지게 설정 (비용 아끼기)
   }
 
   user_data = templatefile("${path.module}/templates/user_data.sh", {
-    app_ec2_private_ip       = var.app_ec2_private_ip
-    grafana_admin_password   = var.grafana_admin_password
+    app_ec2_private_ip        = var.app_ec2_private_ip
+    grafana_admin_password    = var.grafana_admin_password
     prometheus_retention_time = "${var.prometheus_retention_days}d"
     prometheus_retention_size = var.prometheus_retention_size
+    bucket_name               = aws_s3_bucket.monitoring_assets.id
   })
 
   tags = {

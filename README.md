@@ -15,33 +15,35 @@ Prometheus + Grafana를 별도 EC2에 분리하여 부하 테스트 시 측정 �
 
 ## 사전 준비
 
-1. AWS CLI 설정 완료 (`aws configure`)
+1. AWS CLI 설정 완료 — 인프라 관리용 프로파일 (`mo-infra`) 등록
+   ```bash
+   # ~/.aws/credentials 에 추가
+   [mo-infra]
+   aws_access_key_id = ...
+   aws_secret_access_key = ...
+   ```
 2. Terraform 설치 (>= 1.5.0)
 3. 기존 앱 EC2의 VPC ID, 서브넷 ID, 시큐리티 그룹 ID, 프라이빗 IP 확인
 
 ## 사용법
 
 ```bash
-# 1. 변수 파일 생성
-cp terraform.tfvars.example terraform.tfvars
-# terraform.tfvars를 실제 값으로 수정
+# mo 프로젝트의 인프라 구성을 위한 IAM
+export AWS_PROFILE=mo-infra
+
+# 1. 변수 파일 생성 (variables.tf 참고하여 직접 작성)
+vi monitoring/terraform.tfvars
 
 # 2. 초기화 및 배포
 terraform init
 terraform plan
 terraform apply
 
-# 3. 대시보드 업로드 (apply 완료 후 출력되는 next_steps 참고)
-scp -i ~/.ssh/<키이름>.pem \
-  monitoring/grafana-dashboard.json \
-  ec2-user@<모니터링IP>:/home/ec2-user/monitoring/grafana-dashboard.json
-
-ssh -i ~/.ssh/<키이름>.pem ec2-user@<모니터링IP> \
-  "cd ~/monitoring && docker compose restart grafana"
-
-# 4. 파기 (부하 테스트 완료 후)
+# 3. 파기 (부하 테스트 완료 후)
 terraform destroy
 ```
+
+> 대시보드는 apply 시 S3에 자동 업로드되고, EC2 기동 시 자동으로 다운로드됩니다.
 
 ## 앱 EC2 쪽 변경 필요 사항
 

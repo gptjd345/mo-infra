@@ -119,7 +119,12 @@ COMPEOF
 chown -R ec2-user:ec2-user $MONITOR_DIR
 
 # ──────────────────────────────────────────────
-# 3. 모니터링 스택 기동
+# 3. Grafana 대시보드 다운로드
+# ──────────────────────────────────────────────
+aws s3 cp s3://${bucket_name}/grafana-dashboard.json $MONITOR_DIR/grafana-dashboard.json
+
+# ──────────────────────────────────────────────
+# 4. 모니터링 스택 기동
 # ──────────────────────────────────────────────
 cd $MONITOR_DIR
 docker compose up -d
