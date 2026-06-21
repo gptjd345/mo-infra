@@ -23,7 +23,11 @@ Prometheus + Grafana를 별도 EC2에 분리하여 부하 테스트 시 측정 �
    aws_secret_access_key = ...
    ```
 2. Terraform 설치 (>= 1.5.0)
-3. 기존 앱 EC2의 VPC ID, 서브넷 ID, 시큐리티 그룹 ID, 프라이빗 IP 확인
+3. k6 설치
+   ```bash
+   brew install k6
+   ```
+4. 기존 앱 EC2의 VPC ID, 서브넷 ID, 시큐리티 그룹 ID, 프라이빗 IP 확인
 
 ## 사용법
 
@@ -72,3 +76,23 @@ docker compose stop prometheus grafana
 
 > 시큐리티 그룹은 Terraform이 자동으로 앱 SG에 인바운드 룰을 추가합니다.
 > 모니터링 EC2에서만 9091, 9100, 8080 접근이 허용됩니다.
+
+## 부하 테스트 실행
+
+```bash
+# Stage 1 — 베이스라인 (2분, 5 VUs)
+k6 run --env BASE_URL=http://<앱EC2-IP>:8080 load-test/scripts/baseline.js
+
+# Stage 2 — 램프업 (21분, 10→100 VUs 계단식)
+k6 run --env BASE_URL=http://<앱EC2-IP>:8080 load-test/scripts/rampup.js
+
+# Stage 3 — 한계점 지속 (12분, TARGET_VUS는 rampup 결과 보고 결정)
+k6 run --env BASE_URL=http://<앱EC2-IP>:8080 --env TARGET_VUS=50 load-test/scripts/sustain.js
+```
+
+시나리오: `GET /api/todos` 80% · `GET /api/rankings/around` 20%
+
+Grafana 캡처 포인트:
+- baseline 종료 직후 — 기준선 수치 기록
+- rampup 각 유지 구간 끝무렵 — p95 응답시간·CPU·에러율 변화 확인
+- sustain 시작·중간(5분)·종료 직전 — 시간에 따른 메모리/힙 열화 확인
